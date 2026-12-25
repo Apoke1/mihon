@@ -4,8 +4,15 @@ import kotlinx.coroutines.flow.Flow
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.history.model.HistoryWithRelations
+import tachiyomi.domain.history.model.ReadingSlice
 
 interface HistoryRepository {
+
+    suspend fun recordSlice(slice: ReadingSlice)
+
+    suspend fun readingSlices(since: Long): List<ReadingSlice>
+
+    suspend fun clearSlices()
 
     fun getHistory(query: String): Flow<List<HistoryWithRelations>>
 

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -61,6 +62,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -85,8 +87,12 @@ import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.history.interactor.GetNextChapters
+import tachiyomi.domain.history.interactor.ReadingActivity
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
+import tachiyomi.domain.history.model.ReadingSlice
+import tachiyomi.domain.history.service.ReadingClock
+import tachiyomi.domain.history.service.ReadingInterval
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
@@ -117,6 +123,7 @@ class ReaderViewModel(
     private val getManga: GetManga,
     private val getChaptersByMangaId: GetChaptersByMangaId,
     private val getNextChapters: GetNextChapters,
+    private val readingActivity: ReadingActivity,
     private val upsertHistory: UpsertHistory,
     private val updateChapter: UpdateChapter,
     private val setMangaViewerFlags: SetMangaViewerFlags,
@@ -196,6 +203,59 @@ class ReaderViewModel(
     /**
      * The time the chapter was started reading
      */
+    private val readingClock = ReadingClock()
+    private var visiblePage: ReaderPage? = null
+    private var observing: Job? = null
+    private var foreground = false
+
+    fun readerForeground(active: Boolean) {
+        foreground = active
+        observeReading(visiblePage)
+    }
+
+    fun userInput() {
+        if (foreground && !incognitoMode) {
+            persistInterval(readingClock.interact(SystemClock.elapsedRealtime()))
+        }
+    }
+
+    private fun persistInterval(interval: ReadingInterval?) {
+        val page = visiblePage ?: return
+        if (interval == null || incognitoMode) return
+        val chapter = page.chapter
+        val offset = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+        val slice = ReadingSlice(
+            mangaId = chapter.chapter.mangaId,
+            chapterId = interval.chapterId,
+            startMs = offset + interval.startMs,
+            endMs = offset + interval.endMs,
+            page = page.number.toLong(),
+            finished = page.number == chapter.pages?.size,
+        )
+        appScope.launch(Dispatchers.IO) { readingActivity.record(slice) }
+    }
+
+    private fun observeReading(page: ReaderPage?) {
+        observing?.cancel()
+        persistInterval(readingClock.close(SystemClock.elapsedRealtime()))
+        visiblePage = page
+        if (!foreground || incognitoMode || page == null) return
+        observing = viewModelScope.launch {
+            page.statusFlow.collectLatest { status ->
+                persistInterval(readingClock.close(SystemClock.elapsedRealtime()))
+                if (status is Page.State.Ready) {
+                    persistInterval(
+                        readingClock.show(page.chapter.chapter.id, SystemClock.elapsedRealtime(), incognitoMode),
+                    )
+                    while (true) {
+                        delay(30_000L)
+                        persistInterval(readingClock.checkpoint(SystemClock.elapsedRealtime()))
+                    }
+                }
+            }
+        }
+    }
+
     private var chapterReadStartTime: Instant? = null
 
     // Serializes the progress writes, which outlive the reader, so they are applied in order
@@ -537,6 +597,7 @@ class ReaderViewModel(
      * [page]'s chapter is different from the currently active.
      */
     fun onPageSelected(page: ReaderPage) {
+        observeReading(page.takeUnless { it is InsertPage })
         // InsertPage doesn't change page progress
         if (page is InsertPage) {
             return

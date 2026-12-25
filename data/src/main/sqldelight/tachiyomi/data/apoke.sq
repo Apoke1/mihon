@@ -1,0 +1,30 @@
+CREATE TABLE apoke_interval(
+    id INTEGER NOT NULL PRIMARY KEY,
+    chapter_id INTEGER NOT NULL REFERENCES chapter(id) ON DELETE CASCADE,
+    started INTEGER NOT NULL,
+    ended INTEGER NOT NULL,
+    page_number INTEGER NOT NULL,
+    finished INTEGER NOT NULL
+);
+
+CREATE INDEX apoke_chapter ON apoke_interval(chapter_id);
+CREATE INDEX apoke_start ON apoke_interval(started);
+
+record:
+INSERT INTO apoke_interval(chapter_id, started, ended, page_number, finished)
+SELECT id, :started, :ended, :pageNumber, :finished FROM chapter WHERE id = :chapterId;
+
+recent:
+SELECT c.manga_id, i.chapter_id, i.started, i.ended, i.page_number, i.finished
+FROM apoke_interval AS i JOIN chapter AS c ON c.id = i.chapter_id
+WHERE i.ended > :since
+ORDER BY i.started;
+
+clear:
+DELETE FROM apoke_interval;
+
+removeChapter:
+DELETE FROM apoke_interval WHERE chapter_id IN (SELECT chapter_id FROM history WHERE id = :historyId);
+
+removeTitle:
+DELETE FROM apoke_interval WHERE chapter_id IN (SELECT id FROM chapter WHERE manga_id = :mangaId);

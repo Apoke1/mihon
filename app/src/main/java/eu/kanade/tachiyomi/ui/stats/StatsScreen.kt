@@ -5,7 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
-import eu.kanade.presentation.more.stats.StatsScreenContent
+import eu.kanade.presentation.more.stats.ApokeDashboard
 import eu.kanade.presentation.more.stats.StatsScreenState
 import mihon.core.navigation.LocalNavigator
 import tachiyomi.i18n.MR
@@ -34,7 +34,8 @@ fun StatsScreen() {
             return@Scaffold
         }
 
-        StatsScreenContent(
+        ApokeDashboard(
+            clear = viewModel::clearReadingStats,
             state = state as StatsScreenState.Success,
             paddingValues = paddingValues,
         )

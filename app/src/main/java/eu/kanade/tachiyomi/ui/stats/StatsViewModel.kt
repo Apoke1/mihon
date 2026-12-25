@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tachiyomi.domain.history.interactor.GetTotalReadDuration
+import tachiyomi.domain.history.interactor.ReadingActivity
+import tachiyomi.domain.history.service.ReadingReport
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_HAS_UNREAD
@@ -30,6 +32,8 @@ import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.track.interactor.GetTracksPerManga
 import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
+import java.time.LocalDate
+import java.time.ZoneId
 
 @Inject
 @ViewModelKey
@@ -37,6 +41,7 @@ import tachiyomi.source.local.isLocal
 class StatsViewModel(
     private val downloadManager: DownloadManager,
     private val getLibraryManga: GetLibraryManga,
+    private val readingActivity: ReadingActivity,
     private val getTotalReadDuration: GetTotalReadDuration,
     private val getTracksPerManga: GetTracksPerManga,
     private val preferences: LibraryPreferences,
@@ -85,13 +90,37 @@ class StatsViewModel(
                 trackerCount = loggedInTrackers.size,
             )
 
+            val zone = ZoneId.systemDefault()
+            val today = LocalDate.now(zone)
+            val yearStart = today.withDayOfYear(1)
+            val earliest = minOf(yearStart, today.minusDays(29))
+            val slices = readingActivity.since(earliest.atStartOfDay(zone).toInstant().toEpochMilli())
+            val reports = listOf(1, 7, 30, 0).associateWith { length ->
+                val first = if (length == 0) yearStart else today.minusDays(length - 1L)
+                ReadingReport(slices, first, today, zone)
+            }
+
             state.update {
                 StatsScreenState.Success(
+                    library = distinctLibraryManga,
+                    reports = reports,
                     overview = overviewStatData,
                     titles = titlesStatData,
                     chapters = chaptersStatData,
                     trackers = trackersStatData,
                 )
+            }
+        }
+    }
+
+    fun clearReadingStats() {
+        viewModelScope.launch(Dispatchers.IO) {
+            readingActivity.clear()
+            state.update { current ->
+                if (current !is StatsScreenState.Success) return@update current
+                val today = LocalDate.now()
+                val empty = ReadingReport(emptyList(), today, today, ZoneId.systemDefault())
+                current.copy(reports = current.reports.mapValues { empty })
             }
         }
     }

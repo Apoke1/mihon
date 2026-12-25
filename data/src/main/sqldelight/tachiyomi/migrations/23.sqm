@@ -1,0 +1,11 @@
+CREATE TABLE apoke_interval(
+    id INTEGER NOT NULL PRIMARY KEY,
+    chapter_id INTEGER NOT NULL REFERENCES chapter(id) ON DELETE CASCADE,
+    started INTEGER NOT NULL,
+    ended INTEGER NOT NULL,
+    page_number INTEGER NOT NULL,
+    finished INTEGER NOT NULL
+);
+
+CREATE INDEX apoke_chapter ON apoke_interval(chapter_id);
+CREATE INDEX apoke_start ON apoke_interval(started);

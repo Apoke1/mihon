@@ -457,7 +457,13 @@ class ReaderActivity : BaseActivity() {
         readingModeToast?.cancel()
     }
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        viewModel.userInput()
+    }
+
     override fun onPause() {
+        viewModel.readerForeground(false)
         viewModel.saveHistory()
         isAutoScrolling = false
         super.onPause()
@@ -469,6 +475,7 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onResume() {
         super.onResume()
+        viewModel.readerForeground(true)
         viewModel.restartReadTimer()
         setMenuVisibility(viewModel.state.value.menuVisible)
     }

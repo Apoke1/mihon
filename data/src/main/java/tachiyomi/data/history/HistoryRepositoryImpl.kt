@@ -15,6 +15,7 @@ import tachiyomi.data.subscribeToList
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.history.model.HistoryWithRelations
+import tachiyomi.domain.history.model.ReadingSlice
 import tachiyomi.domain.history.repository.HistoryRepository
 
 @Inject
@@ -23,6 +24,26 @@ import tachiyomi.domain.history.repository.HistoryRepository
 class HistoryRepositoryImpl(
     private val database: Database,
 ) : HistoryRepository {
+
+    override suspend fun recordSlice(slice: ReadingSlice) {
+        database.apokeQueries.record(
+            chapterId = slice.chapterId,
+            started = slice.startMs,
+            ended = slice.endMs,
+            pageNumber = slice.page,
+            finished = if (slice.finished) 1L else 0L,
+        )
+    }
+
+    override suspend fun readingSlices(since: Long): List<ReadingSlice> {
+        return database.apokeQueries.recent(since) { manga, chapter, start, end, page, finished ->
+            ReadingSlice(manga, chapter, start, end, page, finished != 0L)
+        }.awaitAsList()
+    }
+
+    override suspend fun clearSlices() {
+        database.apokeQueries.clear()
+    }
 
     override fun getHistory(query: String): Flow<List<HistoryWithRelations>> {
         return database.historyViewQueries
@@ -59,7 +80,10 @@ class HistoryRepositoryImpl(
 
     override suspend fun resetHistory(historyId: Long) {
         try {
-            database.historyQueries.resetHistoryById(historyId)
+            database.transaction {
+                database.apokeQueries.removeChapter(historyId)
+                database.historyQueries.resetHistoryById(historyId)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }
@@ -67,7 +91,10 @@ class HistoryRepositoryImpl(
 
     override suspend fun resetHistoryByMangaId(mangaId: Long) {
         try {
-            database.historyQueries.resetHistoryByMangaId(mangaId)
+            database.transaction {
+                database.apokeQueries.removeTitle(mangaId)
+                database.historyQueries.resetHistoryByMangaId(mangaId)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }
@@ -75,7 +102,10 @@ class HistoryRepositoryImpl(
 
     override suspend fun deleteAllHistory(): Boolean {
         return try {
-            database.historyQueries.removeAllHistory()
+            database.transaction {
+                database.apokeQueries.clear()
+                database.historyQueries.removeAllHistory()
+            }
             true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
